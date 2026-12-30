@@ -10,6 +10,7 @@ import configparser
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -25,6 +26,8 @@ SESSION_NAME = "io.furios.Andromeda.Session"
 READY_PROP = "furios.android.userunlocked"
 POLL_MS = 500
 TIMEOUT_SEC = 180
+# Start Android again if it still isn't running after this long.
+RESTART_SEC = 10
 # The app's own window needs a moment after Android is told to open it.
 LINGER_MS = 1500
 
@@ -79,7 +82,7 @@ def start_android():
 class Notice:
     """The "Android is starting" notification."""
 
-    def __init__(self):
+    def __init__(self, text):
         self.id = None
         try:
             self.service = dbus.Interface(
@@ -90,8 +93,8 @@ class Notice:
                                     signature="sv")
             self.id = self.service.Notify(
                 "Android", 0, "andromeda", "Android is starting",
-                "Your apps will open when it's ready.",
-                dbus.Array([], signature="s"), hints, 0, timeout=3)
+                text,
+                dbus.Array([], signature="s"), hints, TIMEOUT_SEC * 1000, timeout=3)
         except dbus.DBusException as error:
             logging.info(f"No notification: {error}")
 
@@ -106,34 +109,58 @@ class Notice:
 class Launch:
     """One app waiting for Android and for its turn."""
 
-    def __init__(self, open_app):
+    def __init__(self, open_app, notice="Your apps will open when it's ready."):
         self.open_app = open_app
+        self.notice_text = notice
         self.on_failed = lambda: None
         self.on_done = lambda: None
         self.notice = None
         self.asking = False
         self.finished = False
+        self.opened = False
         self.bus = dbus.SessionBus()
-        # Queued behind the apps asked for earlier; released when we exit.
-        self.bus.request_name(TURN_NAME, 0)
+        for number in (signal.SIGTERM, signal.SIGINT):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self.terminated)
         self.begin()
 
     def begin(self):
         self.failed = False
         self.deadline = time.monotonic() + TIMEOUT_SEC
-        if self.my_turn() and not session_running():
-            self.notice = Notice()
-            start_android()
+        self.next_start = 0
+        # Queued behind the apps asked for earlier. Released in give_up_turn() or on exit.
+        self.bus.request_name(TURN_NAME, 0)
+        self.wake_android()
         GLib.timeout_add(POLL_MS, self.poll)
 
     def my_turn(self):
         return self.bus.get_name_owner(TURN_NAME) == self.bus.get_unique_name()
 
+    def wake_android(self):
+        """Start Android if it's off. It can also stop again, or fail to start."""
+        if not self.my_turn() or session_running() or time.monotonic() < self.next_start:
+            return
+        self.next_start = time.monotonic() + RESTART_SEC
+        if not self.notice:
+            self.notice = Notice(self.notice_text)
+        start_android()
+
+    def close_notice(self):
+        if self.notice:
+            self.notice.close()
+            self.notice = None
+
+    def give_up_turn(self):
+        self.close_notice()
+        self.bus.release_name(TURN_NAME)
+
+    def terminated(self):
+        self.stop()
+        sys.exit(0)
+
     def stop(self):
         if not self.finished:
             self.finished = True
-            if self.notice:
-                self.notice.close()
+            self.give_up_turn()
             self.on_done()
 
     def poll(self):
@@ -141,11 +168,11 @@ class Launch:
             return False
         if time.monotonic() > self.deadline:
             self.failed = True
-            if self.notice:
-                self.notice.close()
+            self.give_up_turn()
             self.on_failed()
             return False
         if not self.asking and self.my_turn():
+            self.wake_android()
             self.ask()
         return True
 
@@ -176,8 +203,8 @@ class Launch:
     def open(self):
         self.deadline = float("inf")
         self.asking = True
-        if self.notice:
-            self.notice.close()
+        self.opened = True
+        self.close_notice()
         self.open_app()
         GLib.timeout_add(LINGER_MS, self.stop)
 

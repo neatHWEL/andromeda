@@ -25,8 +25,10 @@ dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 from gi.repository import GLib
 if args == ["session", "start"]:
     log.write("session start\n")
-    if os.environ.get("TEST_NO_BOOT"):
-        sys.exit(0)
+    marker = os.environ["TEST_LOG"] + ".died"
+    if os.environ.get("TEST_FIRST_START_DIES") and not os.path.exists(marker):
+        open(marker, "w").close()
+        sys.exit(1)
     began = time.monotonic()
     session = dbus.service.BusName("io.furios.Andromeda.Session", dbus.SessionBus())
     container = dbus.service.BusName("io.furios.Andromeda.Container", dbus.SystemBus())
@@ -52,6 +54,26 @@ else:
         busy = dbus.SessionBus().name_has_owner(launcher.TURN_NAME)
         log.write(("queued " if busy else "direct ") + args[-1] + "\n")
     app_manager.maybeLaunchLater(opened, args[-1])
+'''
+
+SERVER = '''
+import os
+import dbus, dbus.service, dbus.mainloop.glib
+from gi.repository import GLib
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+NAME = "org.freedesktop.Notifications"
+notes = open(os.environ["TEST_LOG"] + ".notes", "a", buffering=1)
+class Server(dbus.service.Object):
+    @dbus.service.method(NAME, in_signature="susssasa{sv}i", out_signature="u")
+    def Notify(self, app, replaces, icon, title, text, actions, hints, expire):
+        notes.write("open\\n")
+        return 1
+    @dbus.service.method(NAME, in_signature="u", out_signature="")
+    def CloseNotification(self, _id):
+        notes.write("close\\n")
+name = dbus.service.BusName(NAME, dbus.SessionBus())
+Server(name, "/org/freedesktop/Notifications")
+GLib.MainLoop().run()
 '''
 
 class LauncherTest(unittest.TestCase):
@@ -102,6 +124,30 @@ class LauncherTest(unittest.TestCase):
         first.wait(5)
         self.assertEqual(second.wait(12), 0)
         self.assertEqual(self.lines(), ["session start", "queued org.two"])
+
+    def test_a_failed_start_is_repeated(self):
+        first = self.tap("launch", "org.one", TEST_FIRST_START_DIES="1")
+        time.sleep(0.8)
+        second = self.tap("launch", "org.two")
+        self.assertEqual(first.wait(25), 0)
+        self.assertEqual(second.wait(10), 0)
+        self.assertEqual(self.lines(), ["session start", "session start",
+                                        "queued org.one", "queued org.two"])
+
+    def test_the_notification_goes_away(self):
+        server = subprocess.Popen([sys.executable, "-c", SERVER], env=self.env)
+        time.sleep(1)
+        killed = self.tap("launch", "org.one")
+        time.sleep(1.2)
+        killed.terminate()
+        killed.wait(5)
+        self.assertEqual(self.tap("launch", "org.two").wait(15), 0)
+        time.sleep(0.5)
+        server.terminate()
+        server.wait()
+        said = Path(str(self.log) + ".notes").read_text().split()
+        self.assertEqual(said[:2], ["open", "close"])
+        self.assertEqual(said.count("open"), said.count("close"))
 
 if __name__ == "__main__":
     unittest.main()
