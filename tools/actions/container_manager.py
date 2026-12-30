@@ -17,6 +17,7 @@ import tools.config
 from tools import helpers
 from tools import services
 from tools.helpers import andromedafs
+from tools.helpers import task_watch
 import dbus
 import dbus.service
 import dbus.exceptions
@@ -42,6 +43,10 @@ class DBusContainerManager(dbus.service.Object):
     def SessionStateChanged(self, state):
         pass
 
+    @dbus.service.signal(dbus_interface="io.furios.Andromeda.ContainerManager", signature='ss')
+    def AppClosed(self, package, front):
+        """An app has no screens left. front is the app now shown, or empty."""
+
     @dbus.service.method("io.furios.Andromeda.ContainerManager", in_signature='a{ss}', out_signature='', sender_keyword="sender", connection_keyword="conn")
     def Start(self, session, sender, conn):
         dbus_info = dbus.Interface(conn.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus/Bus", False), "org.freedesktop.DBus")
@@ -55,6 +60,8 @@ class DBusContainerManager(dbus.service.Object):
         self.session = session
         do_start(self.args, session)
         self.SessionStateChanged("started")
+        task_watch.start(lambda: getattr(self.args, "session", None) is session,
+                         lambda *app: GLib.idle_add(self.AppClosed, *app))
 
     @dbus.service.method("io.furios.Andromeda.ContainerManager", in_signature='b', out_signature='')
     def Stop(self, quit_session):
