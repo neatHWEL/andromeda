@@ -8,11 +8,19 @@ import shutil
 import tools.config
 import tools.helpers.props
 import tools.helpers.ipc
+from tools.actions import installer
 from tools.actions import launcher
 from tools.interfaces import IPlatform
 import dbus
 
 def install(args):
+    if args.ask:
+        try:
+            installer.ask(args.PACKAGE)
+            return
+        except (ImportError, ValueError, RuntimeError) as error:
+            logging.error(f"Can't ask before installing: {error}")
+            return
     try:
         tools.helpers.ipc.DBusSessionService()
 

@@ -86,6 +86,8 @@ def arguments_app(subparser):
     install = sub.add_parser(
         "install", help="push a single package to the container and install it")
     install.add_argument('PACKAGE', help="path to apk file")
+    install.add_argument("--ask", action="store_true",
+                         help="show a window that asks first and reports the result")
     remove = sub.add_parser(
         "remove", help="remove single app package from the container")
     remove.add_argument('PACKAGE', help="package name of app to remove")

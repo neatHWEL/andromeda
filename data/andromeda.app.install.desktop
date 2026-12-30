@@ -1,8 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Install in Andromeda
+Name=Install App
 NoDisplay=true
-MimeType=application/vnd.android.package-archive
-Exec=andromeda app install %f
+MimeType=application/vnd.android.package-archive;
+Exec=andromeda app install --ask %f
 Icon=andromeda
-NoDisplay=true

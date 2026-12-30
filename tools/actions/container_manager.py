@@ -5,6 +5,7 @@
 from shutil import which
 import logging
 import os
+import re
 import time
 import glob
 import signal
@@ -103,6 +104,22 @@ class DBusContainerManager(dbus.service.Object):
     @dbus.service.method("io.furios.Andromeda.ContainerManager", in_signature='', out_signature='')
     def InstallBaseApk(self):
         install_base_apk(self.args)
+
+    @dbus.service.method("io.furios.Andromeda.ContainerManager", in_signature='s', out_signature='s', async_callbacks=('reply_handler', 'error_handler'))
+    def InstallApk(self, filename, reply_handler, error_handler):
+        """Install a file from waydroid_tmp without blocking the main loop."""
+        if not re.fullmatch(r"[A-Za-z0-9_]+\.apk", filename):
+            error_handler(ValueError("Not a plain file name"))
+            return
+
+        def worker():
+            try:
+                output = helpers.lxc.install_apk(str(filename))
+                GLib.idle_add(reply_handler, output)
+            except Exception as e:
+                GLib.idle_add(error_handler, e)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     @dbus.service.method("io.furios.Andromeda.ContainerManager", in_signature='s', out_signature='')
     def RemoveApp(self, packageName):

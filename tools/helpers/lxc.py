@@ -568,6 +568,13 @@ def install_base_apk(args):
     args.context = None
     shell(args)
 
+def install_apk(filename):
+    """Install a file from waydroid_tmp and return what Android said."""
+    command = ["lxc-attach", "-P", tools.config.defaults["lxc"], "-n", "andromeda", "--clear-env"] + \
+              android_env_attach_options() + ["--", "pm", "install", "/data/waydroid_tmp/" + filename]
+    result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    return (result.stdout + result.stderr).strip()
+
 def remove_app(args, packageName):
     args.COMMAND = ['pm', 'uninstall', packageName]
 
