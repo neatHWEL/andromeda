@@ -5,11 +5,10 @@
 import logging
 import os
 import shutil
-import time
-import subprocess
 import tools.config
 import tools.helpers.props
 import tools.helpers.ipc
+from tools.actions import launcher
 from tools.interfaces import IPlatform
 import dbus
 
@@ -62,20 +61,13 @@ def remove(args):
     except dbus.DBusException:
         logging.error("Andromeda session is stopped")
 
-def maybeLaunchLater(args, launchNow):
-    try:
-        tools.helpers.ipc.DBusSessionService()
-        try:
-            tools.helpers.ipc.DBusContainerService().Unfreeze()
-        except:
-            logging.error("Failed to unfreeze container. Trying to launch anyways...")
+def maybeLaunchLater(launchNow, package):
+    # Line up behind apps that are already waiting. The container service can
+    # also be too busy starting Android to answer is_ready().
+    if not launcher.others_waiting() and launcher.is_ready():
         launchNow()
-    except dbus.DBusException:
-        if shutil.which("dex") is not None and os.path.exists("/usr/share/applications/gnome-andromeda-panel.desktop"):
-            subprocess.run(["dex", "/usr/share/applications/gnome-andromeda-panel.desktop"], stdout=subprocess.PIPE)
-        else:
-            logging.error("Starting andromeda session")
-            tools.actions.session_manager.start(args, launchNow, background=False)
+    else:
+        launcher.run(launchNow, package)
 
 def launch(args):
     def justLaunch():
@@ -93,7 +85,7 @@ def launch(args):
                     2, "policy_control", "immersive.full=*")
         else:
             logging.error("Failed to access IPlatform service")
-    maybeLaunchLater(args, justLaunch)
+    maybeLaunchLater(justLaunch, args.PACKAGE)
 
 def list(args):
     try:
@@ -130,7 +122,7 @@ def showFullUI(args):
             platformService.settingsPutString(2, "policy_control", "null*")
         else:
             logging.error("Failed to access IPlatform service")
-    maybeLaunchLater(args, justShow)
+    maybeLaunchLater(justShow, None)
 
 def intent(args):
     def justLaunch():
@@ -151,4 +143,4 @@ def intent(args):
                     2, "policy_control", "immersive.full=*")
         else:
             logging.error("Failed to access IPlatform service")
-    maybeLaunchLater(args, justLaunch)
+    maybeLaunchLater(justLaunch, args.URI.removeprefix("package:") if args.URI.startswith("package:") else None)

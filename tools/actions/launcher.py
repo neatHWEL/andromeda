@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Opens Android apps that were asked for while Android is off or starting.
+
+Every app asked for gets its own process, with its own window under the app's
+name and icon, like any app that is still loading. All of them line up for one
+D-Bus name, so they open one at a time, in the order they were asked for.
+"""
+
+import configparser
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+import dbus
+from gi.repository import GLib
+
+import tools.config
+import tools.helpers.ipc
+
+TURN_NAME = "io.furios.Andromeda.Launcher"
+SESSION_NAME = "io.furios.Andromeda.Session"
+READY_PROP = "furios.android.userunlocked"
+POLL_MS = 500
+TIMEOUT_SEC = 180
+# The app's own window needs a moment after Android is told to open it.
+LINGER_MS = 1500
+
+def session_running():
+    return bool(dbus.SessionBus().name_has_owner(SESSION_NAME))
+
+def others_waiting():
+    return bool(dbus.SessionBus().name_has_owner(TURN_NAME))
+
+def is_ready():
+    """True when Android has started far enough to open apps."""
+    try:
+        if not session_running():
+            return False
+        container = tools.helpers.ipc.DBusContainerService()
+        container.Unfreeze(timeout=5)
+        return str(container.Getprop(READY_PROP, timeout=5)).strip().lower() == "true"
+    except dbus.DBusException:
+        return False
+
+def describe(package):
+    """Window id, name and icon, as in the app's own desktop file."""
+    if not package or "/" in package:
+        return "Andromeda", "Android", "andromeda"
+    app_id = f"android.{package}"
+    path = os.path.join(tools.config.session_defaults["xdg_data_home"],
+                        "applications", app_id + ".desktop")
+    entry = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        entry.read(path, encoding="utf-8")
+        section = entry["Desktop Entry"]
+        return app_id, section.get("Name", package), section.get("Icon", "andromeda")
+    except (configparser.Error, KeyError, OSError, UnicodeDecodeError):
+        return app_id, package, "andromeda"
+
+def start_android():
+    """Start the session outside this app's scope, so it outlives the window."""
+    command = [os.path.abspath(sys.argv[0]), "session", "start"]
+    if shutil.which("systemd-run"):
+        wrapper = ["systemd-run", "--user", "--collect", "--quiet",
+                   "--unit=andromeda-session-on-demand"]
+        for key in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "GRID_UNIT_PX"):
+            if os.environ.get(key):
+                wrapper.append(f"--setenv={key}={os.environ[key]}")
+        if subprocess.run(wrapper + command, check=False).returncode == 0:
+            return
+        if session_running():
+            return
+    subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+class Notice:
+    """The "Android is starting" notification."""
+
+    def __init__(self):
+        self.id = None
+        try:
+            self.service = dbus.Interface(
+                dbus.SessionBus().get_object("org.freedesktop.Notifications",
+                                             "/org/freedesktop/Notifications"),
+                "org.freedesktop.Notifications")
+            hints = dbus.Dictionary({"transient": True, "desktop-entry": "Andromeda"},
+                                    signature="sv")
+            self.id = self.service.Notify(
+                "Android", 0, "andromeda", "Android is starting",
+                "Your apps will open when it's ready.",
+                dbus.Array([], signature="s"), hints, 0, timeout=3)
+        except dbus.DBusException as error:
+            logging.info(f"No notification: {error}")
+
+    def close(self):
+        if self.id is not None:
+            try:
+                self.service.CloseNotification(self.id, timeout=3)
+            except dbus.DBusException:
+                pass
+            self.id = None
+
+class Launch:
+    """One app waiting for Android and for its turn."""
+
+    def __init__(self, open_app):
+        self.open_app = open_app
+        self.on_failed = lambda: None
+        self.on_done = lambda: None
+        self.notice = None
+        self.asking = False
+        self.finished = False
+        self.bus = dbus.SessionBus()
+        # Queued behind the apps asked for earlier; released when we exit.
+        self.bus.request_name(TURN_NAME, 0)
+        self.begin()
+
+    def begin(self):
+        self.failed = False
+        self.deadline = time.monotonic() + TIMEOUT_SEC
+        if self.my_turn() and not session_running():
+            self.notice = Notice()
+            start_android()
+        GLib.timeout_add(POLL_MS, self.poll)
+
+    def my_turn(self):
+        return self.bus.get_name_owner(TURN_NAME) == self.bus.get_unique_name()
+
+    def stop(self):
+        if not self.finished:
+            self.finished = True
+            if self.notice:
+                self.notice.close()
+            self.on_done()
+
+    def poll(self):
+        if self.finished:
+            return False
+        if time.monotonic() > self.deadline:
+            self.failed = True
+            if self.notice:
+                self.notice.close()
+            self.on_failed()
+            return False
+        if not self.asking and self.my_turn():
+            self.ask()
+        return True
+
+    def ask(self):
+        """Ask without blocking: the container service is busy while starting."""
+        def answered(value):
+            self.asking = False
+            if not self.finished and str(value).strip().lower() == "true":
+                self.open()
+
+        def not_yet(_error):
+            self.asking = False
+
+        def unfrozen():
+            container.Getprop(READY_PROP, reply_handler=answered,
+                              error_handler=not_yet, timeout=15)
+
+        if not session_running():
+            return
+        self.asking = True
+        try:
+            container = tools.helpers.ipc.DBusContainerService()
+            # Android can be frozen part way through starting.
+            container.Unfreeze(reply_handler=unfrozen, error_handler=not_yet, timeout=15)
+        except dbus.DBusException as error:
+            not_yet(error)
+
+    def open(self):
+        self.deadline = float("inf")
+        self.asking = True
+        if self.notice:
+            self.notice.close()
+        self.open_app()
+        GLib.timeout_add(LINGER_MS, self.stop)
+
+def run(open_app, package):
+    launch = Launch(open_app)
+    try:
+        from tools.helpers import starting_window
+        starting_window.show(launch, *describe(package))
+    except (ImportError, ValueError, RuntimeError) as error:
+        logging.info(f"No window while Android starts: {error}")
+        loop = GLib.MainLoop()
+        launch.on_done = launch.on_failed = loop.quit
+        loop.run()
+        if launch.failed:
+            logging.error("Android did not start in time")
