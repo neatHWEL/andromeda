@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- SystemUI has its own layout for this width, so replace that one too. -->
+<resources>
+    <string name="config_navBarLayout" translatable="false">space;back;space</string>
+</resources>

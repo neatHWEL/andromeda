@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- FuriLabs' image turns the bar off and makes it 0dp high. -->
+<resources>
+    <bool name="config_showNavigationBar">true</bool>
+    <!-- Stay at the bottom in landscape too. -->
+    <bool name="config_navBarCanMove">false</bool>
+    <dimen name="navigation_bar_height">32dp</dimen>
+    <dimen name="navigation_bar_height_landscape">32dp</dimen>
+    <dimen name="navigation_bar_width">32dp</dimen>
+</resources>

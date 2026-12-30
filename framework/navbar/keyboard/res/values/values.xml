@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The keyboard draws behind the bar. Make it 32dp taller and keep that strip
+     empty. The other values are the keyboard's own, scaled to the new height. -->
+<resources>
+    <dimen name="config_default_keyboard_height">237.6dp</dimen>
+    <fraction name="config_keyboard_bottom_padding_holo">17.508%p</fraction>
+    <fraction name="config_keyboard_top_padding_holo">2.021%p</fraction>
+    <fraction name="config_key_vertical_gap_holo">5.302%p</fraction>
+    <fraction name="config_key_vertical_gap_you">3.894%p</fraction>
+</resources>

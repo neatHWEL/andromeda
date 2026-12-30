@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Start;centre;end. Home and Recents belong to the phone's own shell. -->
+<resources>
+    <string name="config_navBarLayout" translatable="false">space;back;space</string>
+</resources>
