@@ -34,11 +34,12 @@ class StateChangeInterface(dbus.service.Object):
         super().__init__(bus_name, '/io/furios/Andromeda/StateChange')
         self.composer_monitor_thread = None
         self.monitor_thread = None
-        self.package_monitor_thread = None
+        self.package_monitor_threads = []
+        self.package_lock = threading.Lock()
+        self.package_state = None
         self.clipboard_monitor_thread = None
         self.gnss_monitor_thread = None
         self.stop_monitoring = False
-        self.current_watch_process = None
         self.network_recovery_thread = None
         self.network_recovery_stop = threading.Event()
         self.networkstack_restart_pid = None
@@ -132,21 +133,16 @@ class StateChangeInterface(dbus.service.Object):
 
     def propwatch(self, propname):
         command = ["lxc-attach", "-P", tools.config.defaults["lxc"], "-n", "andromeda", "--clear-env", "--", "propwatch", propname]
+        process = None
         try:
-            self.current_watch_process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            if self.current_watch_process and self.current_watch_process.stdout:
-                result = self.current_watch_process.stdout.readline().strip()
-                return result
-            else:
-                logging.error(f"Failed to watch the prop {propname}: Process or stdout is None")
-                return None
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            return process.stdout.readline().strip()
         except Exception as e:
             logging.error(f"Failed to watch the prop {propname}: {e}")
             return None
         finally:
-            if self.current_watch_process:
-                self.current_watch_process.terminate()
-                self.current_watch_process = None
+            if process:
+                process.terminate()
 
     def is_rootfs_mounted(self):
         with open('/proc/mounts', 'r') as f:
@@ -155,24 +151,37 @@ class StateChangeInterface(dbus.service.Object):
                     return True
         return False
 
-    def monitor_package_state(self):
-        initial_name = helpers.lxc.getprop("furios.android.package.name")
+    def read_package_state(self):
+        return tuple(helpers.lxc.getprop("furios.android.package." + prop)
+                     for prop in ("action", "name", "uid"))
+
+    def check_package_state(self):
+        with self.package_lock:
+            state = self.read_package_state()
+            if state == self.package_state:
+                return
+            action, name, uid = state
+            if not (action and name and uid):
+                return
+            self.packageStateChanged(int(action), name, int(uid))
+            self.package_state = state
+
+    def monitor_package_state(self, propname):
+        # Removing the app that was just installed changes the action but not
+        # the name, so both are watched
         while not self.stop_monitoring and running:
             try:
                 if not self.is_rootfs_mounted():
                     logging.info("Rootfs unmounted in package monitor")
                     break
 
-                new_name = self.propwatch("furios.android.package.name")
-                if new_name is None:
+                if self.propwatch(propname) is None:
                     time.sleep(5)
                     continue
 
-                if new_name and new_name != initial_name:
-                    action = helpers.lxc.getprop("furios.android.package.action")
-                    uid = int(helpers.lxc.getprop("furios.android.package.uid"))
-                    self.packageStateChanged(int(action), new_name, int(uid))
-                    initial_name = new_name
+                # Android sets the properties one after another
+                time.sleep(0.5)
+                self.check_package_state()
             except KeyboardInterrupt:
                 break
             except Exception as e:
@@ -300,13 +309,17 @@ class StateChangeInterface(dbus.service.Object):
                 time.sleep(5)
 
     def start_watchers(self):
-        if self.package_monitor_thread and self.package_monitor_thread.is_alive():
+        if any(thread.is_alive() for thread in self.package_monitor_threads):
             return
 
-        self.package_monitor_thread = threading.Thread(target=self.monitor_package_state)
+        self.package_state = self.read_package_state()
+        self.package_monitor_threads = [
+            threading.Thread(target=self.monitor_package_state, args=("furios.android.package." + prop,))
+            for prop in ("name", "action")]
         self.clipboard_monitor_thread = threading.Thread(target=self.monitor_clipboard)
         self.gnss_monitor_thread = threading.Thread(target=self.monitor_gnss_state)
-        self.package_monitor_thread.start()
+        for thread in self.package_monitor_threads:
+            thread.start()
         self.clipboard_monitor_thread.start()
         self.gnss_monitor_thread.start()
 
@@ -316,9 +329,9 @@ class StateChangeInterface(dbus.service.Object):
         if self.network_recovery_thread and self.network_recovery_thread.is_alive():
             self.network_recovery_thread.join(timeout=2)
 
-        if self.package_monitor_thread and self.package_monitor_thread.is_alive():
-            self.package_monitor_thread.join(timeout=2)
-            self.package_monitor_thread = None
+        for thread in self.package_monitor_threads:
+            thread.join(timeout=2)
+        self.package_monitor_threads = []
 
         if self.clipboard_monitor_thread and self.clipboard_monitor_thread.is_alive():
             self.clipboard_monitor_thread.join(timeout=2)

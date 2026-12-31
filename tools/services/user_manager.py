@@ -171,7 +171,9 @@ def start(args, session, unlocked_cb=None):
                 except Exception:
                     continue
 
-            cleanup_stale_desktop_files(apps_dir, installed_packages)
+            # An empty list means Android didn't answer, not that every app is gone
+            if installed_packages:
+                cleanup_stale_desktop_files(apps_dir, installed_packages)
 
             for app in appsList:
                 makeDesktopFile(app, andromeda_data, apps_dir)
