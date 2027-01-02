@@ -132,6 +132,10 @@ class DBusContainerManager(dbus.service.Object):
     def RemoveApp(self, packageName):
         remove_app(self.args, packageName)
 
+    @dbus.service.method("io.furios.Andromeda.ContainerManager", in_signature='b', out_signature='')
+    def HideNavigationBar(self, hide):
+        hide_navigation_bar(self.args, hide)
+
     @dbus.service.method("io.furios.Andromeda.ContainerManager", out_signature='')
     def MountSharedFolder(self):
         cfg = tools.config.load(self.args)
@@ -521,6 +525,16 @@ def remove_app(args, packageName):
     status = helpers.lxc.status(args)
     if status == "RUNNING":
         helpers.lxc.remove_app(args, packageName)
+
+def hide_navigation_bar(args, hide):
+    status = helpers.lxc.status(args)
+    if status not in ("RUNNING", "FROZEN"):
+        return
+    if status == "FROZEN":
+        helpers.lxc.unfreeze(args)
+    helpers.lxc.hide_navigation_bar(args, hide)
+    if status == "FROZEN":
+        helpers.lxc.freeze(args)
 
 def toggle_nfc(args):
     status = helpers.lxc.status(args)

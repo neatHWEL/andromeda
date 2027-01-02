@@ -8,3 +8,4 @@ from tools.services.gnss_manager import start, stop
 from tools.services.notification_client import start, stop
 from tools.services.screen_manager import start, stop
 from tools.services.window_manager import start, stop
+from tools.services import navigation

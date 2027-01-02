@@ -8,6 +8,7 @@ import dbus
 import threading
 import tools.config
 import tools.helpers.net
+from tools.services import navigation
 from tools.helpers import ipc, drivers
 from tools.interfaces import IUserMonitor
 from tools.interfaces import IPlatform
@@ -185,6 +186,7 @@ def start(args, session, unlocked_cb=None):
 
         cm = ipc.DBusContainerService()
         cm.ForceFinishSetup()
+        navigation.apply()
 
         if cfg["andromeda"]["andromedafs_enabled"] == "True":
             # if started too early it might conflict with android's own services

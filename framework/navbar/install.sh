@@ -26,7 +26,7 @@ if [ "$1" = --remove ]; then
     echo "Removed. The button is gone at the next start."
     exit 0
 fi
-for part in bar buttons keyboard; do
+for part in bar buttons keyboard hidden; do
     [ -f "$1/AndromedaNavbar-$part.apk" ] || die "No such file: $1/AndromedaNavbar-$part.apk"
 done
 grep -q '^mount_overlays = True' "$WORK/andromeda.cfg" || die "Overlays are off in andromeda.cfg."

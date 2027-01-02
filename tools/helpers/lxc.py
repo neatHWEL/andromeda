@@ -586,6 +586,19 @@ def remove_app(args, packageName):
     args.context = None
     shell(args)
 
+def hide_navigation_bar(args, hide):
+    """Does nothing if the overlay isn't installed, see framework/navbar."""
+    args.COMMAND = ['cmd', 'overlay', 'enable' if hide else 'disable',
+                    '--user', '0', 'io.furios.overlay.navbar.hidden']
+
+    args.uid = None
+    args.gid = None
+    args.nolsm = None
+    args.allcaps = None
+    args.nocgroup = None
+    args.context = None
+    shell(args)
+
 def toggle_nfc(args):
     nfc_state = get_nfc_status()
     if nfc_state:

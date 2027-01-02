@@ -16,7 +16,7 @@ if [ ! -f "$2" ]; then
     keytool -genkeypair -keystore "$2" -storepass android -alias overlay -keyalg RSA \
         -keysize 2048 -validity 10000 -dname "CN=Andromeda overlays" 2>/dev/null
 fi
-for part in bar buttons keyboard; do
+for part in bar buttons keyboard hidden; do
     aapt2 compile --dir "$here/$part/res" -o "$tmp/$part.zip"
     aapt2 link -I "$1" --manifest "$here/$part/AndroidManifest.xml" --no-resource-deduping \
         -o "$tmp/$part.apk" "$tmp/$part.zip"

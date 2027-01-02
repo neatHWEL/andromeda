@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Off until Andromeda turns it on, while the phone has its own Back button. -->
+<resources>
+    <dimen name="navigation_bar_height">0dp</dimen>
+    <dimen name="navigation_bar_height_landscape">0dp</dimen>
+    <dimen name="navigation_bar_width">0dp</dimen>
+    <dimen name="navigation_bar_frame_height">0dp</dimen>
+    <dimen name="navigation_bar_frame_height_landscape">0dp</dimen>
+</resources>

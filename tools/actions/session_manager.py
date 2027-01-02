@@ -245,6 +245,7 @@ def start(args, unlocked_cb=None, background=True):
     services.notification_client.start(args)
     services.screen_manager.start(args)
     services.window_manager.start(args)
+    services.navigation.start()
     service(args, mainloop)
 
 def do_stop(args, looper):
