@@ -53,6 +53,26 @@ else:
     def opened():
         busy = dbus.SessionBus().name_has_owner(launcher.TURN_NAME)
         log.write(("queued " if busy else "direct ") + args[-1] + "\n")
+    press = os.environ.get("TEST_PRESS")
+    if press:
+        import gi
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gtk
+        def walk(widget):
+            yield widget
+            child = widget.get_first_child()
+            while child:
+                yield from walk(child)
+                child = child.get_next_sibling()
+        def press_them():
+            for label in press.split(","):
+                for window in Gtk.Window.list_toplevels():
+                    for widget in walk(window):
+                        if isinstance(widget, Gtk.CheckButton) and widget.get_label() == label:
+                            widget.set_active(True)
+                        elif isinstance(widget, Gtk.Button) and widget.get_label() == label:
+                            widget.emit("clicked")
+        GLib.timeout_add(1500, press_them)
     app_manager.maybeLaunchLater(opened, args[-1])
 '''
 
@@ -93,7 +113,21 @@ class LauncherTest(unittest.TestCase):
         self.env = dict(os.environ, TEST_LOG=str(self.log), PATH=self.tmp.name + ":/usr/bin",
                         DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
                         PYTHONDONTWRITEBYTECODE="1", GTK_A11Y="none")
+        subprocess.run(["glib-compile-schemas", "--targetdir", self.tmp.name, str(ROOT / "data")],
+                       check=True)
+        self.env.update(GSETTINGS_SCHEMA_DIR=self.tmp.name, GSETTINGS_BACKEND="keyfile",
+                        XDG_CONFIG_HOME=self.tmp.name)
+        self.ask(False)
         self.addCleanup(subprocess.run, ["pkill", "-f", str(self.cli)], check=False)
+
+    def ask(self, value=None):
+        """The setting, after changing it if a value is given."""
+        command = ["gsettings", "get", "io.github.neathwel.andromeda", "ask-before-start"]
+        if value is not None:
+            subprocess.run(["gsettings", "set", *command[2:], str(value).lower()],
+                           env=self.env, check=True)
+        return subprocess.run(command, env=self.env, check=True, capture_output=True,
+                              text=True).stdout.strip() == "true"
 
     def tap(self, *args, **env):
         return subprocess.Popen([str(self.cli), "app", *args], env=dict(self.env, **env))
@@ -148,6 +182,27 @@ class LauncherTest(unittest.TestCase):
         said = Path(str(self.log) + ".notes").read_text().split()
         self.assertEqual(said[:2], ["open", "close"])
         self.assertEqual(said.count("open"), said.count("close"))
+
+    def test_it_asks_first(self):
+        self.ask(True)
+        waiting = self.tap("launch", "org.one")
+        time.sleep(3)
+        self.assertEqual(self.lines(), [], "nothing starts without an answer")
+        waiting.terminate()
+        waiting.wait(5)
+        self.assertEqual(self.tap("launch", "org.one", TEST_PRESS="Cancel").wait(10), 0)
+        self.assertEqual(self.lines(), [])
+        yes = self.tap("launch", "org.two", TEST_PRESS="Start Android")
+        self.assertEqual(yes.wait(15), 0)
+        self.assertEqual(self.lines(), ["session start", "queued org.two"])
+        self.assertTrue(self.ask())
+
+    def test_dont_ask_again(self):
+        self.ask(True)
+        first = self.tap("launch", "org.one", TEST_PRESS="Don't ask again,Start Android")
+        self.assertEqual(first.wait(15), 0)
+        self.assertEqual(self.lines(), ["session start", "queued org.one"])
+        self.assertFalse(self.ask())
 
 if __name__ == "__main__":
     unittest.main()

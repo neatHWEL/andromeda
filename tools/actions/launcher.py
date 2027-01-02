@@ -16,7 +16,7 @@ import sys
 import time
 
 import dbus
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 import tools.config
 import tools.helpers.ipc
@@ -30,12 +30,30 @@ TIMEOUT_SEC = 180
 RESTART_SEC = 10
 # The app's own window needs a moment after Android is told to open it.
 LINGER_MS = 1500
+SCHEMA = "io.github.neathwel.andromeda"
+ASK_KEY = "ask-before-start"
 
 def session_running():
     return bool(dbus.SessionBus().name_has_owner(SESSION_NAME))
 
 def others_waiting():
     return bool(dbus.SessionBus().name_has_owner(TURN_NAME))
+
+def ask_setting():
+    if Gio.SettingsSchemaSource.get_default().lookup(SCHEMA, True):
+        return Gio.Settings.new(SCHEMA)
+    return None
+
+def should_ask():
+    """A tap on an app can be a slip, and starting Android takes a while."""
+    settings = ask_setting()
+    return not session_running() and (settings is None or settings.get_boolean(ASK_KEY))
+
+def dont_ask_again():
+    settings = ask_setting()
+    if settings:
+        settings.set_boolean(ASK_KEY, False)
+        Gio.Settings.sync()
 
 def is_ready():
     """True when Android has started far enough to open apps."""
@@ -109,7 +127,7 @@ class Notice:
 class Launch:
     """One app waiting for Android and for its turn."""
 
-    def __init__(self, open_app, notice="Your apps will open when it's ready."):
+    def __init__(self, open_app, notice="Your apps will open when it's ready.", begin=True):
         self.open_app = open_app
         self.notice_text = notice
         self.on_failed = lambda: None
@@ -121,9 +139,12 @@ class Launch:
         self.bus = dbus.SessionBus()
         for number in (signal.SIGTERM, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self.terminated)
-        self.begin()
+        self.begun = self.failed = False
+        if begin:
+            self.begin()
 
     def begin(self):
+        self.begun = True
         self.failed = False
         self.deadline = time.monotonic() + TIMEOUT_SEC
         self.next_start = 0
@@ -209,12 +230,16 @@ class Launch:
         GLib.timeout_add(LINGER_MS, self.stop)
 
 def run(open_app, package):
-    launch = Launch(open_app)
+    ask = should_ask()
+    launch = Launch(open_app, begin=not ask)
     try:
         from tools.helpers import starting_window
-        starting_window.show(launch, *describe(package))
+        starting_window.show(launch, *describe(package),
+                             dont_ask_again=dont_ask_again if ask else None)
     except (ImportError, ValueError, RuntimeError) as error:
         logging.info(f"No window while Android starts: {error}")
+        if not launch.begun:
+            launch.begin()
         loop = GLib.MainLoop()
         launch.on_done = launch.on_failed = loop.quit
         loop.run()

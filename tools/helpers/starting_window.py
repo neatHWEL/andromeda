@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""An app's window while Android starts: its icon, its name and a spinner."""
+"""An app's window while Android starts: its icon, its name and a spinner.
+
+With dont_ask_again it first asks whether to start Android. That is called when
+the user doesn't want the question any more.
+"""
 
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-def show(launch, app_id, name, icon_name):
+def show(launch, app_id, name, icon_name, dont_ask_again=None):
     if not Gtk.init_check():
         raise RuntimeError("no display")
 
@@ -32,7 +36,20 @@ def show(launch, app_id, name, icon_name):
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24, valign=Gtk.Align.CENTER,
                       vexpand=True, margin_start=24, margin_end=24)
-        for widget in (icon, title, spinner, failed, retry):
+        question = Gtk.Label(label="Android is off. Start it to open this app?", wrap=True,
+                             justify=Gtk.Justification.CENTER)
+        start = Gtk.Button(label="Start Android", css_classes=["pill", "suggested-action"])
+        cancel = Gtk.Button(label="Cancel", css_classes=["pill"])
+        remember = Gtk.CheckButton(label="Don't ask again", halign=Gtk.Align.CENTER)
+        asking = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                         halign=Gtk.Align.CENTER)
+        for widget in (question, remember, start, cancel):
+            asking.append(widget)
+        remember.set_margin_bottom(12)
+        asking.set_visible(dont_ask_again is not None)
+        spinner.set_visible(dont_ask_again is None)
+
+        for widget in (icon, title, asking, spinner, failed, retry):
             box.append(widget)
         window = Adw.ApplicationWindow(application=app, title=name, content=box,
                                        default_width=360, default_height=640)
@@ -46,6 +63,20 @@ def show(launch, app_id, name, icon_name):
             show_failed(False)
             launch.begin()
 
+        def start_now(_button):
+            if remember.get_active():
+                dont_ask_again()
+            asking.set_visible(False)
+            show_failed(False)
+            launch.begin()
+
+        def key_pressed(_controller, key, _code, _state):
+            # The phone's Back button
+            if key in (Gdk.KEY_Escape, Gdk.KEY_Back):
+                window.close()
+                return True
+            return False
+
         def closed(_window):
             # Closing the window means: don't open this app after all.
             launch.stop()
@@ -54,6 +85,11 @@ def show(launch, app_id, name, icon_name):
         launch.on_failed = lambda: show_failed(True)
         launch.on_done = app.quit
         retry.connect("clicked", try_again)
+        start.connect("clicked", start_now)
+        cancel.connect("clicked", lambda _button: window.close())
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", key_pressed)
+        window.add_controller(keys)
         window.connect("close-request", closed)
         window.present()
 

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="io.github.neathwel.andromeda" path="/io/github/neathwel/andromeda/">
+    <key name="ask-before-start" type="b">
+      <default>true</default>
+      <summary>Ask before starting Android</summary>
+      <description>When an Android app is opened while Android is off. Otherwise Android starts right away.</description>
+    </key>
+  </schema>
+</schemalist>

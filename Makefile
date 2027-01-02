@@ -41,6 +41,8 @@ install:
 	mv $(INSTALL_ANDROMEDA_DIR)/data/*.desktop $(INSTALL_APPS_DIR)
 	mv $(INSTALL_ANDROMEDA_DIR)/data/*.menu $(INSTALL_APPS_MENU_DIR)
 	mv $(INSTALL_ANDROMEDA_DIR)/data/*.directory $(INSTALL_APPS_DIRECTORY_DIR)
+	install -d $(DESTDIR)$(PREFIX)/share/glib-2.0/schemas
+	mv $(INSTALL_ANDROMEDA_DIR)/data/*.gschema.xml $(DESTDIR)$(PREFIX)/share/glib-2.0/schemas
 	cp dbus/io.furios.Andromeda.Container.conf $(INSTALL_DBUS_DIR)/system.d/
 	cp dbus/io.furios.Andromeda.Notification.conf $(INSTALL_DBUS_DIR)/system.d/
 	cp dbus/io.furios.Andromeda.StateChange.conf $(INSTALL_DBUS_DIR)/system.d/

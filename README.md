@@ -4,7 +4,7 @@ Andromeda runs Android apps on [FuriOS](https://furilabs.com), the Linux system 
 
 ## What's different from FuriLabs' version
 
-- **Apps open even when Android is off.** Tap an Android app and Android starts by itself, with a window showing the app's name and icon while you wait. You can tap several apps, and they open in order. Before, this opened Settings and forgot which app you wanted.
+- **Apps open even when Android is off.** Tap an Android app and Android starts by itself, with a window showing the app's name and icon while you wait. It asks first, in case the tap was a slip, until you tick "Don't ask again" (`gsettings set io.github.neathwel.andromeda ask-before-start true` brings the question back). You can tap several apps, and they open in order. Before, this opened Settings and forgot which app you wanted.
 - **A Back button under Android apps.** Only Back, in the centre. FuriLabs' image hides Android's navigation bar, so there was no Back on the screen.
 - **Installing an APK asks first.** A window shows the app's name, version and size, starts Android if needed, and tells you whether it worked.
 - **No frozen windows.** When an Android app closes itself, for example with Back, its window closes too.
